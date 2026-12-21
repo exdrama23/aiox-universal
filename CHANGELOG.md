@@ -5,6 +5,29 @@ Todas as mudancas notaveis neste projeto serao documentadas neste arquivo.
 O formato e baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/),
 e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
+## [1.7.0] - 2026-12-21
+
+### Adicionado
+- **Suporte ao Claude Code.** Os 13 agentes passam a ser instalados tambem em `~/.claude/agents/`, convertidos para o formato de subagente do Claude Code (`name`, `description`, `disallowedTools`, `model`, `color`). A fonte continua sendo `agents/*.md`; o conversor fica em `lib/claudeCode.js`
+- `--target opencode|claude|all` em `init`, `preset` e `uninstall`. Sem a flag, o `init` instala no OpenCode e, se `~/.claude` (ou `CLAUDE_CONFIG_DIR`) existir, tambem no Claude Code
+- Modelo por papel no Claude Code: `opus` para o architect; `sonnet` para dev, qa, devops, data-engineer, cybersec, ux-design-expert e pm; `haiku` para analyst, po, sm e squad-creator; `inherit` para o aiox-master. `--claude-model <modelo>` forca um modelo unico
+- Plugin do Claude Code: marketplace em `.claude-plugin/marketplace.json` e plugin `aiox` em `claude-plugin/` (`/plugin marketplace add exdrama23/aiox-universal`). Os arquivos sao gerados por `npm run build:claude` e verificados por `npm run check:claude`, que agora roda no `prepublishOnly`
+- `status`, `list` e `doctor` mostram o estado da instalacao do Claude Code (`status --json` ganha o campo `claude`)
+- Backup antes de sobrescrever em `~/.aiox/backups-claude/` e manifesto em `~/.aiox/claude-manifest.json`
+- Testes novos para conversao, plugin e CLI com `--target claude`
+
+### Conversao de permissoes
+- `edit: deny` vira `disallowedTools: Edit, Write, NotebookEdit`; `bash: deny` vira `Bash`; `hexstrike_*`/`pentest-mcp_*: deny` viram `mcp__hexstrike`/`mcp__pentest-mcp` (somente o `cybersec` mantem acesso)
+- Listas de bash com `"*": deny` (architect, qa) viram uma secao `Shell policy` no prompt, porque o Claude Code nao tem permissao de bash por subagente
+- O `aiox-master` passa a delegar com a ferramenta `Task` e deve rodar como agente principal (`claude --agent aiox-master`), ja que subagentes nao chamam outros subagentes no Claude Code
+
+### Alterado
+- `uninstall` sem `--target` remove dos dois destinos. No Claude Code so apaga arquivos escritos pelo `aiox-global` (manifesto ou conteudo identico ao gerado); um `dev.md` proprio do usuario e mantido
+- O sandbox dos testes isola `CLAUDE_CONFIG_DIR`, para nunca tocar o `~/.claude` real
+
+### Atualizando de versoes anteriores
+- Nada muda no OpenCode. Rode `aiox-global init` para instalar tambem no Claude Code (ou `--target opencode` para nao instalar)
+
 ## [1.6.0] - 2026-12-21
 
 ### Alterado

@@ -191,6 +191,7 @@ describe('npm pack contents', () => {
     'lib/opencodeCompat.js',
     'lib/installedState.js',
     'lib/opencodeRuntime.js',
+    'lib/claudeCode.js',
     'scripts/validate-agents.js',
     'scripts/tcp-probe.js',
     'templates/opencode.json',

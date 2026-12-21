@@ -1,0 +1,24 @@
+{
+  "name": "aiox-universal",
+  "owner": {
+    "name": "AIOX Universal Contributors"
+  },
+  "metadata": {
+    "description": "13 specialized AIOX agents (orchestrator, dev, QA, architecture, pentest and more) with per-role models: haiku, sonnet and opus.",
+    "version": "1.7.0"
+  },
+  "plugins": [
+    {
+      "name": "aiox",
+      "source": "./claude-plugin",
+      "description": "13 specialized AIOX agents (orchestrator, dev, QA, architecture, pentest and more) with per-role models: haiku, sonnet and opus.",
+      "version": "1.7.0",
+      "author": {
+        "name": "AIOX Universal Contributors"
+      },
+      "homepage": "https://github.com/exdrama23/aiox-universal",
+      "license": "MIT",
+      "category": "development"
+    }
+  ]
+}

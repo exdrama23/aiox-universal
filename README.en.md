@@ -5,7 +5,7 @@
 [![license](https://img.shields.io/npm/l/aiox-universal.svg)](LICENSE)
 [![node](https://img.shields.io/node/v/aiox-universal.svg)](https://nodejs.org)
 
-**13 specialized AI agents inside [OpenCode](https://opencode.ai).** Orchestrator, developer, architect, QA, pentest, UX, data — each with its own context and rules. Installed globally, works in any project, no per-repository setup.
+**13 specialized AI agents inside [OpenCode](https://opencode.ai) and [Claude Code](https://claude.com/claude-code).** Orchestrator, developer, architect, QA, pentest, UX, data — each with its own context and rules. Installed globally, works in any project, no per-repository setup.
 
 ```bash
 npm install -g aiox-universal && aiox-global init
@@ -80,10 +80,44 @@ aiox-global config
 # 4. Restart OpenCode
 ```
 
+## Claude Code
+
+Since 1.7.0 the same 13 agents run in Claude Code. `init` installs to both when it finds `~/.claude`; to choose:
+
+```bash
+aiox-global init --target claude      # Claude Code only (~/.claude/agents/)
+aiox-global init --target all         # OpenCode + Claude Code
+aiox-global init --target opencode    # OpenCode only
+aiox-global init --target claude --claude-model sonnet   # One model for every agent
+```
+
+Or, without npm, as a Claude Code plugin:
+
+```text
+/plugin marketplace add exdrama23/aiox-universal
+/plugin install aiox@aiox-universal
+```
+
+Each agent gets the model that fits its role, to save tokens:
+
+| Model | Agents |
+|-------|--------|
+| `opus` | architect |
+| `sonnet` | dev, qa, devops, data-engineer, cybersec, ux-design-expert, pm |
+| `haiku` | analyst, po, sm, squad-creator |
+| `inherit` | aiox-master (uses the session model) |
+
+Permissions become `disallowedTools` (read-only agents get no `Edit`/`Write`, `bash: deny` removes `Bash`, and only `cybersec` can reach the pentest MCPs). In Claude Code a subagent cannot call another one, so the orchestrator runs as the main agent:
+
+```bash
+claude --agent aiox-master
+```
+
 ## Available Commands
 
 ```bash
-aiox-global init              # Install agents to ~/.config/opencode/agents/ (with backup)
+aiox-global init              # Install agents to ~/.config/opencode/agents/ (and ~/.claude/agents/ if present)
+aiox-global init --target X   # opencode, claude or all
 aiox-global init --dry-run    # Show what would change, write nothing
 aiox-global status            # Compare installed vs package (equal/outdated/modified/missing)
 aiox-global doctor            # Check installation health
