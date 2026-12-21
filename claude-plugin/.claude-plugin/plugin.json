@@ -1,0 +1,18 @@
+{
+  "name": "aiox",
+  "version": "1.7.0",
+  "description": "13 specialized AIOX agents (orchestrator, dev, QA, architecture, pentest and more) with per-role models: haiku, sonnet and opus.",
+  "author": {
+    "name": "AIOX Universal Contributors"
+  },
+  "homepage": "https://github.com/exdrama23/aiox-universal",
+  "repository": "https://github.com/exdrama23/aiox-universal",
+  "license": "MIT",
+  "keywords": [
+    "aiox",
+    "agents",
+    "subagents",
+    "orchestration",
+    "pentest"
+  ]
+}

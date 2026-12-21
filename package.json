@@ -1,7 +1,7 @@
 {
   "name": "aiox-universal",
-  "version": "1.6.0",
-  "description": "13 specialized AI agents for OpenCode: orchestrator, dev, QA, architecture, pentest and more. 13 agentes de IA especializados para OpenCode: instale global e invoque com @agente.",
+  "version": "1.7.0",
+  "description": "13 specialized AI agents for OpenCode and Claude Code: orchestrator, dev, QA, architecture, pentest and more, with per-role models. 13 agentes de IA especializados para OpenCode e Claude Code: instale global e invoque com @agente.",
   "main": "bin/aiox-global.js",
   "bin": {
     "aiox-global": "bin/aiox-global.js",
@@ -12,7 +12,9 @@
     "test:coverage": "jest --coverage",
     "test:watch": "jest --watch",
     "validate": "node scripts/validate-agents.js",
-    "prepublishOnly": "npm test && npm run validate"
+    "prepublishOnly": "npm test && npm run validate && npm run check:claude",
+    "build:claude": "node scripts/build-claude-plugin.js",
+    "check:claude": "node scripts/build-claude-plugin.js --check"
   },
   "keywords": [
     "aiox",
@@ -31,7 +33,10 @@
     "cybersecurity",
     "claude-code",
     "cursor",
-    "llm"
+    "llm",
+    "claude-code-agents",
+    "claude-code-plugin",
+    "subagents"
   ],
   "author": "AIOX Universal Contributors",
   "license": "MIT",

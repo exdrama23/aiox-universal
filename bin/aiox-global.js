@@ -37,6 +37,19 @@ const BACKUP_ROOT = path.join(STATE_DIR, 'backups');
 const MANIFEST_FILE = path.join(STATE_DIR, 'installed-manifest.json');
 
 const {
+  resolveClaudeDir,
+  isValidModel,
+  buildClaudeAgents,
+  hashText,
+} = require('../lib/claudeCode');
+
+const CLAUDE_DIR = resolveClaudeDir();
+const CLAUDE_AGENTS_DIR = path.join(CLAUDE_DIR, 'agents');
+const CLAUDE_MANIFEST_FILE = path.join(STATE_DIR, 'claude-manifest.json');
+const CLAUDE_BACKUP_ROOT = path.join(STATE_DIR, 'backups-claude');
+const TARGETS = ['opencode', 'claude'];
+
+const {
   compareAgents,
   listExtraAgents,
   describeConfig,
@@ -195,13 +208,153 @@ function writeManifest() {
   }
 }
 
+function resolveTargets(value) {
+  if (value === undefined || value === null || value === true) {
+    return fs.existsSync(CLAUDE_DIR) ? ['opencode', 'claude'] : ['opencode'];
+  }
+  const requested = String(value).toLowerCase().split(',').map((t) => t.trim()).filter(Boolean);
+  if (requested.includes('all')) return [...TARGETS];
+  const unknown = requested.filter((t) => !TARGETS.includes(t));
+  if (unknown.length || requested.length === 0) {
+    throw new Error(`Unknown target: ${unknown.join(', ') || '(empty)'}. Use opencode, claude or all.`);
+  }
+  return TARGETS.filter((t) => requested.includes(t));
+}
+
+function readClaudeManifest() {
+  try {
+    const data = JSON.parse(fs.readFileSync(CLAUDE_MANIFEST_FILE, 'utf8'));
+    return data && data.agents && typeof data.agents === 'object' ? data.agents : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeClaudeManifest(agents) {
+  try {
+    fs.mkdirSync(STATE_DIR, { recursive: true });
+    fs.writeFileSync(
+      CLAUDE_MANIFEST_FILE,
+      JSON.stringify({ version: getPackageVersion(), writtenAt: new Date().toISOString(), agentsDir: CLAUDE_AGENTS_DIR, agents }, null, 2)
+    );
+  } catch {
+    return;
+  }
+}
+
+function claudeAgentState(agent, manifest) {
+  const installedHash = hashFile(path.join(CLAUDE_AGENTS_DIR, agent.file));
+  if (!installedHash) return 'missing';
+  if (installedHash === agent.hash) return 'equal';
+  if (manifest[agent.file] && manifest[agent.file] === installedHash) return 'outdated';
+  return 'modified';
+}
+
+function initClaude(files, options = {}) {
+  const { dryRun = false, model = null } = options;
+  const built = buildClaudeAgents(AGENTS_DIR, files, model ? { model } : {});
+  const manifest = readClaudeManifest();
+
+  if (dryRun) {
+    const changes = built.filter((agent) => claudeAgentState(agent, manifest) !== 'equal');
+    log(`Target: ${CLAUDE_AGENTS_DIR}`);
+    log(`Plan: ${changes.length} of ${built.length} Claude Code agents would change\n`);
+    if (changes.length === 0) ok(`All ${built.length} Claude Code agents already match the package`);
+    changes.forEach((agent) => console.log(`  ~ ${agent.name.padEnd(20)} ${claudeAgentState(agent, manifest)}`));
+    return;
+  }
+
+  log('Installing AIOX agents for Claude Code...\n');
+  fs.mkdirSync(CLAUDE_AGENTS_DIR, { recursive: true });
+
+  const existing = fs.readdirSync(CLAUDE_AGENTS_DIR).filter((f) => f.endsWith('.md'));
+  if (options.backup !== false && existing.length > 0) {
+    try {
+      const backup = createBackup(CLAUDE_AGENTS_DIR, CLAUDE_BACKUP_ROOT);
+      info(`Backup: ${backup.agents} agents -> ${backup.dir}`);
+    } catch (error) {
+      warn(`Could not create backup: ${error.message}`);
+    }
+  }
+
+  built.forEach((agent) => {
+    const dest = path.join(CLAUDE_AGENTS_DIR, agent.file);
+    fs.writeFileSync(dest, agent.content);
+    manifest[agent.file] = agent.hash;
+    ok(`${agent.file} -> ${dest}`);
+  });
+  writeClaudeManifest(manifest);
+
+  log(`\nInstalled ${built.length}/${files.length} agents for Claude Code.`);
+  log('Usage:');
+  log('  claude --agent aiox-master   # Orion as the main agent (delegates with Task)');
+  log('  @dev / "use the dev agent"   # Call a specialist from any session');
+  log('  /agents                      # List agents inside Claude Code');
+}
+
+function uninstallClaude() {
+  if (!fs.existsSync(CLAUDE_AGENTS_DIR)) {
+    info('No Claude Code agents directory found.');
+    return 0;
+  }
+  const manifest = readClaudeManifest();
+  const generated = new Set(buildClaudeAgents(AGENTS_DIR, AGENTS).map((agent) => agent.hash));
+  let removed = 0;
+  AGENTS.forEach((file) => {
+    const dest = path.join(CLAUDE_AGENTS_DIR, file);
+    const hash = hashFile(dest);
+    if (!hash) return;
+    if (manifest[file] || generated.has(hash)) {
+      fs.unlinkSync(dest);
+      delete manifest[file];
+      ok(`Removed (Claude Code): ${file}`);
+      removed++;
+    } else {
+      info(`Kept ${file}: not written by aiox-global`);
+    }
+  });
+  writeClaudeManifest(manifest);
+  log(`\nRemoved ${removed}/${AGENTS.length} Claude Code agents.`);
+  return removed;
+}
+
+function claudeStatus() {
+  const manifest = readClaudeManifest();
+  const built = buildClaudeAgents(AGENTS_DIR, AGENTS);
+  const agents = built.map((agent) => ({ name: agent.name, file: agent.file, state: claudeAgentState(agent, manifest) }));
+  const summary = { total: agents.length, equal: 0, outdated: 0, modified: 0, missing: 0 };
+  agents.forEach((agent) => { summary[agent.state] += 1; });
+  return { dir: CLAUDE_DIR, agentsDir: CLAUDE_AGENTS_DIR, detected: fs.existsSync(CLAUDE_DIR), summary, agents };
+}
+
 function cmdInit(options = {}) {
+  let targets;
+  try {
+    targets = resolveTargets(options.target);
+  } catch (error) {
+    fail(error.message);
+    process.exitCode = 1;
+    return;
+  }
+  if (options.model !== undefined && options.model !== null && !isValidModel(options.model)) {
+    fail(`Invalid --claude-model: ${options.model}`);
+    process.exitCode = 1;
+    return;
+  }
+  if (options.dryRun) log('Dry run: nothing will be written.\n');
+  if (targets.includes('opencode')) initOpencode(options);
+  if (targets.includes('claude')) {
+    if (targets.length > 1) console.log('');
+    initClaude(AGENTS, options);
+  }
+}
+
+function initOpencode(options = {}) {
   const { dryRun = false } = options;
   const comparison = compareAgents(AGENTS_DIR, OPENCODE_AGENTS_DIR, AGENTS, readManifest());
   const changes = comparison.filter((agent) => agent.state !== 'equal');
 
   if (dryRun) {
-    log('Dry run: nothing will be written.\n');
     log(`Target: ${OPENCODE_AGENTS_DIR}`);
     log(`Plan: ${changes.length} of ${AGENTS.length} agents would change\n`);
     if (changes.length === 0) {
@@ -905,17 +1058,34 @@ function cmdSetupPentest() {
   log('Run "aiox-global config" to add it to OpenCode.');
 }
 
+function printClaudeList() {
+  if (!fs.existsSync(CLAUDE_AGENTS_DIR)) return;
+  const installed = AGENTS.filter((file) => fs.existsSync(path.join(CLAUDE_AGENTS_DIR, file)));
+  if (installed.length === 0) return;
+  log(`\nClaude Code agents (${CLAUDE_AGENTS_DIR}):\n`);
+  installed.forEach((file) => {
+    const content = fs.readFileSync(path.join(CLAUDE_AGENTS_DIR, file), 'utf8');
+    const modelMatch = content.match(/^model:\s*(\S+)/m);
+    const descMatch = content.match(/description:\s*"(.+?)"/);
+    const model = modelMatch ? modelMatch[1] : 'inherit';
+    console.log(`  ${file.replace('.md', '').padEnd(19)} ${model.padEnd(10)} ${descMatch ? descMatch[1] : ''}`);
+  });
+  console.log(`\nTotal: ${installed.length} Claude Code agents`);
+}
+
 function cmdList() {
   log('Installed AIOX agents:\n');
 
   if (!fs.existsSync(OPENCODE_AGENTS_DIR)) {
     warn('No agents installed. Run "aiox-global init" first.');
+    printClaudeList();
     return;
   }
 
   const files = fs.readdirSync(OPENCODE_AGENTS_DIR).filter(f => f.endsWith('.md'));
   if (files.length === 0) {
     warn('No agents found. Run "aiox-global init" first.');
+    printClaudeList();
     return;
   }
 
@@ -931,6 +1101,7 @@ function cmdList() {
   });
 
   console.log(`\nTotal: ${files.length} agents`);
+  printClaudeList();
 }
 
 const STATE_ICON = {
@@ -973,6 +1144,7 @@ function cmdStatus(options = {}) {
       config,
       plugin,
       manifest: Boolean(readManifest()),
+      claude: claudeStatus(),
     }, null, 2));
     process.exitCode = exitCode;
     return;
@@ -1008,6 +1180,15 @@ function cmdStatus(options = {}) {
 
   log(`Plugin: aiox-update ${plugin.format}${plugin.installed ? '' : ' - run "aiox-global init"'}`);
   if (extras.length) log(`Other agents: ${extras.join(', ')}`);
+
+  const claude = claudeStatus();
+  if (claude.detected || claude.summary.missing < claude.summary.total) {
+    const claudeParts = Object.entries(claude.summary)
+      .filter(([key, value]) => key !== 'total' && value > 0)
+      .map(([key, value]) => `${value} ${key}`);
+    log(`Claude Code: ${claudeParts.join(', ')} (${claude.agentsDir})` +
+      (claude.summary.equal < claude.summary.total ? ' - run "aiox-global init --target claude"' : ''));
+  }
 
   if (summary.modified > 0) {
     log('\nLocally modified agents are overwritten by "init"; use "aiox-global customize <agent>" to keep changes.');
@@ -1136,6 +1317,15 @@ function cmdDoctor(options = {}) {
   record('ok', `Config directory: ${OPENCODE_DIR}`);
   if (process.env.OPENCODE_CONFIG_DIR) {
     record('warn', 'OPENCODE_CONFIG_DIR is set. OpenCode 2.4.1 ignores it when loading config, so only aiox-global uses this path.');
+  }
+
+  const claude = claudeStatus();
+  if (claude.summary.equal === claude.summary.total) {
+    record('ok', `Claude Code: all ${claude.summary.total} AIOX agents installed (${claude.agentsDir})`);
+  } else if (claude.summary.missing < claude.summary.total) {
+    record('warn', `Claude Code: ${claude.summary.equal}/${claude.summary.total} agents up to date. Run "aiox-global init --target claude"`);
+  } else if (claude.detected) {
+    record('warn', `Claude Code detected (${claude.dir}) but AIOX agents are not installed. Run "aiox-global init --target claude"`);
   }
 
   if (!fs.existsSync(OPENCODE_AGENTS_DIR)) {
@@ -1518,7 +1708,7 @@ const PRESETS = {
   },
 };
 
-function cmdPreset(presetName) {
+function cmdPreset(presetName, options = {}) {
   if (!presetName) {
     log('Available presets:\n');
     Object.entries(PRESETS).forEach(([key, preset]) => {
@@ -1539,6 +1729,21 @@ function cmdPreset(presetName) {
   }
 
   log(`Applying preset: ${preset.name}\n`);
+
+  let targets;
+  try {
+    targets = resolveTargets(options.target);
+  } catch (error) {
+    fail(error.message);
+    process.exitCode = 1;
+    return;
+  }
+
+  if (targets.includes('claude')) {
+    initClaude(preset.agents, options);
+    if (!targets.includes('opencode')) return;
+    console.log('');
+  }
 
   if (!fs.existsSync(OPENCODE_AGENTS_DIR)) {
     fs.mkdirSync(OPENCODE_AGENTS_DIR, { recursive: true });
@@ -1595,8 +1800,23 @@ function cmdAutoSetup() {
   log('Example: @dev, @architect, @cybersec');
 }
 
-function cmdUninstall() {
+function cmdUninstall(options = {}) {
+  let targets;
+  try {
+    targets = options.target ? resolveTargets(options.target) : [...TARGETS];
+  } catch (error) {
+    fail(error.message);
+    process.exitCode = 1;
+    return;
+  }
+
   log('Removing AIOX agents...\n');
+
+  if (targets.includes('claude')) {
+    uninstallClaude();
+    if (!targets.includes('opencode')) return;
+    console.log('');
+  }
 
   if (!fs.existsSync(OPENCODE_AGENTS_DIR)) {
     warn('No agents directory found. Nothing to uninstall.');
@@ -1642,6 +1862,9 @@ function parseArgs(argv) {
       case '--no-backup': flags.noBackup = true; break;
       case '--errors': flags.errors = true; break;
       case '--list': flags.list = true; break;
+      case '--target':
+      case '-t': flags.target = argv[++i]; break;
+      case '--claude-model': flags.claudeModel = argv[++i]; break;
       case '-n':
       case '--lines': flags.lines = Number(argv[++i]) || flags.lines; break;
       case '--version':
@@ -1651,6 +1874,8 @@ function parseArgs(argv) {
       default:
         if (/^--lines=(\d+)$/.test(arg)) flags.lines = Number(arg.split('=')[1]);
         else if (/^--id=(.+)$/.test(arg)) flags.id = arg.split('=')[1];
+        else if (/^--target=(.+)$/.test(arg)) flags.target = arg.slice('--target='.length);
+        else if (/^--claude-model=(.+)$/.test(arg)) flags.claudeModel = arg.slice('--claude-model='.length);
         else if (/^--lines=/.test(arg)) break;
         else if (arg.startsWith('-')) flags[arg.replace(/^--?/, '')] = true;
         else positional.push(arg);
@@ -1666,7 +1891,7 @@ const cmd = positional[0];
 switch (cmd) {
   case 'init':
   case 'install':
-    cmdInit({ dryRun: flags.dryRun, backup: !flags.noBackup });
+    cmdInit({ dryRun: flags.dryRun, backup: !flags.noBackup, target: flags.target, model: flags.claudeModel });
     break;
   case 'status':
   case 'diff':
@@ -1713,7 +1938,7 @@ switch (cmd) {
     break;
   case 'preset':
   case 'template':
-    cmdPreset(positional[1]);
+    cmdPreset(positional[1], { target: flags.target, model: flags.claudeModel });
     break;
   case 'auto-setup':
   case 'setup':
@@ -1721,7 +1946,7 @@ switch (cmd) {
     break;
   case 'uninstall':
   case 'remove':
-    cmdUninstall();
+    cmdUninstall({ target: flags.target });
     break;
   case '--version':
   case '-v':
@@ -1739,7 +1964,7 @@ switch (cmd) {
 
   Commands:
     aiox-global auto-setup      Full automatic setup (recommended)
-    aiox-global init            Install agents globally for OpenCode
+    aiox-global init            Install agents for OpenCode and, when ~/.claude exists, Claude Code
     aiox-global config          Generate opencode.json with auto-detected MCPs (disabled by default)
     aiox-global mcp             List MCP servers and whether they are enabled
     aiox-global mcp enable X    Enable an MCP (loads its tools; costs context)
@@ -1765,6 +1990,13 @@ switch (cmd) {
     --no-backup   init: skip the agents backup
     --errors      logs: scan the log for plugin/agent/config errors
     -n, --lines   logs: number of lines to show (default 40)
+    --target      init/preset/uninstall: opencode, claude or all (default: opencode + claude if ~/.claude exists)
+    --claude-model  init/preset: force one model for every Claude Code agent (haiku, sonnet, opus, inherit)
+
+  Claude Code:
+    aiox-global init --target claude   Write the agents to ~/.claude/agents (models: haiku/sonnet/opus per role)
+    claude --agent aiox-master         Start Claude Code with Orion as the main agent
+    /plugin marketplace add exdrama23/aiox-universal   Install as a Claude Code plugin instead
  `);
     break;
   default:

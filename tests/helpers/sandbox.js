@@ -26,6 +26,7 @@ function createSandbox(tag) {
     APPDATA: path.join(home, 'AppData', 'Roaming'),
     LOCALAPPDATA: path.join(home, 'AppData', 'Local'),
     OPENCODE_CONFIG_DIR: configDir,
+    CLAUDE_CONFIG_DIR: path.join(home, '.claude'),
     AIOX_DISABLE_UPDATE_CHECK: 'true',
   };
 
@@ -34,6 +35,8 @@ function createSandbox(tag) {
     configDir,
     agentsDir: path.join(configDir, 'agents'),
     configPath: path.join(configDir, 'opencode.json'),
+    claudeDir: path.join(home, '.claude'),
+    claudeAgentsDir: path.join(home, '.claude', 'agents'),
     customDir: path.join(configDir, 'custom'),
     env,
     run(command = '', extraEnv = {}) {
