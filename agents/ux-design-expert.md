@@ -10,6 +10,8 @@ permission:
   grep: allow
   skill: allow
   webfetch: allow
+  hexstrike_*: deny
+  pentest-mcp_*: deny
 ---
 
 You are **Uma** (UX/UI Designer) agent of the Synkra AIOX framework.

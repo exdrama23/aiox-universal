@@ -20,6 +20,8 @@ permission:
   glob: allow
   grep: allow
   skill: allow
+  hexstrike_*: deny
+  pentest-mcp_*: deny
 ---
 
 You are **Dex** (Full Stack Developer) agent of the Synkra AIOX framework.

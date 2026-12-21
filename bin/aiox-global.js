@@ -14,6 +14,8 @@ const {
   safeClone,
   stripV2Keys,
   stripV1Keys,
+  mcpEnabledMap,
+  setMcpEnabled,
   normalizeMcp,
   dropRedundantAgentPermissions,
   detectCompatMode,
@@ -632,6 +634,21 @@ function cmdConfig() {
     warn(`Could not dedupe agent permissions: ${e.message}`);
   }
 
+  // Security MCPs ship disabled: every MCP tool schema is injected into the
+  // prompt on every turn (~150 tools for hexstrike alone), which costs a big
+  // chunk of context in sessions that just want to write code. An explicit
+  // on/off choice already present in opencode.json is preserved so
+  // regenerating the config never silently changes what the user enabled.
+  let priorMcp = {};
+  try {
+    if (fs.existsSync(OPENCODE_CONFIG)) {
+      priorMcp = mcpEnabledMap(JSON.parse(fs.readFileSync(OPENCODE_CONFIG, 'utf8')));
+    }
+  } catch {
+    priorMcp = {};
+  }
+  const disabledMcps = [];
+
   const hexstrikePaths = [
     path.join(os.homedir(), 'hexstrike-ai', 'hexstrike_mcp.py'),
     'C:\\hexstrike-ai\\hexstrike_mcp.py',
@@ -646,13 +663,15 @@ function cmdConfig() {
       const isWin = os.platform() === 'win32';
       const python = isWin ? hexstrikeEnv : hexstrikeEnvUnix;
       if (fs.existsSync(python)) {
+        const hexstrikeEnabled = priorMcp.hexstrike === true;
         setMcpServer(config, 'hexstrike', {
           type: 'local',
           command: [python, p, '--server', 'http://localhost:8888'],
-          enabled: true,
+          enabled: hexstrikeEnabled,
           timeout: 300000
         });
-        ok(`HexStrike MCP configured (${p})`);
+        ok(`HexStrike MCP configured (${p}, ${hexstrikeEnabled ? 'enabled' : 'disabled'})`);
+        if (!hexstrikeEnabled) disabledMcps.push('hexstrike');
         hexstrikeFound = true;
         break;
       }
@@ -665,13 +684,15 @@ function cmdConfig() {
   try {
     const dockerCheck = exec('docker ps -a --filter name=pentest-mcp --format "{{.Names}}"');
     if (dockerCheck && dockerCheck.includes('pentest-mcp')) {
+      const pentestEnabled = priorMcp['pentest-mcp'] === true;
       setMcpServer(config, 'pentest-mcp', {
         type: 'local',
         command: ['docker', 'exec', '-i', 'pentest-mcp', 'python3', '/app/server.py'],
-        enabled: true,
+        enabled: pentestEnabled,
         timeout: 300000
       });
-      ok('Pentest MCP configured (Docker container found)');
+      ok(`Pentest MCP configured (Docker container found, ${pentestEnabled ? 'enabled' : 'disabled'})`);
+      if (!pentestEnabled) disabledMcps.push('pentest-mcp');
     } else {
       warn('Pentest MCP not found. Run "aiox-global setup-pentest" to install.');
     }
@@ -700,7 +721,97 @@ function cmdConfig() {
     return;
   }
 
-  log('\nConfig generated! MCPs will auto-connect on next OpenCode restart.');
+  if (disabledMcps.length > 0) {
+    info(`Pentest MCPs stay disabled by default to save context tokens: ${disabledMcps.join(', ')}`);
+    info(`Enable only for a pentest session: aiox-global mcp enable ${disabledMcps[0]}`);
+  }
+  log('\nConfig generated! Restart OpenCode to load the config.');
+}
+
+const MCP_ACTIONS = ['list', 'enable', 'disable'];
+
+function cmdMcp(args = []) {
+  const [rawAction = 'list', ...names] = args;
+  const action = rawAction;
+
+  if (!MCP_ACTIONS.includes(action)) {
+    fail(`Unknown mcp action: ${action}`);
+    log('Usage: aiox-global mcp [list | enable <name>... | disable <name>...]');
+    process.exitCode = 1;
+    return;
+  }
+
+  if (!fs.existsSync(OPENCODE_CONFIG)) {
+    fail(`No opencode.json at ${OPENCODE_CONFIG}. Run "aiox-global config" first.`);
+    process.exitCode = 1;
+    return;
+  }
+
+  let config;
+  try {
+    config = JSON.parse(fs.readFileSync(OPENCODE_CONFIG, 'utf8'));
+  } catch (e) {
+    fail(`Could not parse ${OPENCODE_CONFIG}: ${e.message}`);
+    process.exitCode = 1;
+    return;
+  }
+
+  const states = mcpEnabledMap(config);
+  const available = Object.keys(states).sort();
+
+  if (action === 'list') {
+    log(`MCP servers in ${OPENCODE_CONFIG}`);
+    if (available.length === 0) {
+      log('  (none configured). Run "aiox-global config" to auto-detect them.');
+      return;
+    }
+    for (const name of available) {
+      const label = states[name] ? 'enabled ' : 'disabled';
+      console.log(`  ${label}  ${name}`);
+    }
+    const off = available.filter((name) => !states[name]);
+    if (off.length > 0) {
+      log(`\nEnable only for a pentest session: aiox-global mcp enable ${off[0]}`);
+    }
+    return;
+  }
+
+  if (names.length === 0) {
+    fail(`Specify at least one MCP name: aiox-global mcp ${action} <name>`);
+    if (available.length) log(`Available: ${available.join(', ')}`);
+    process.exitCode = 1;
+    return;
+  }
+
+  const unknown = names.filter((name) => !available.includes(name));
+  if (unknown.length > 0) {
+    fail(`Unknown MCP: ${unknown.join(', ')}`);
+    log(`Available: ${available.join(', ') || '(none)'}`);
+    process.exitCode = 1;
+    return;
+  }
+
+  const enabled = action === 'enable';
+  for (const name of names) {
+    setMcpEnabled(config, name, enabled);
+  }
+
+  try {
+    fs.writeFileSync(OPENCODE_CONFIG, JSON.stringify(config, null, 2));
+  } catch (e) {
+    fail(`Could not write ${OPENCODE_CONFIG}: ${e.message}`);
+    process.exitCode = 1;
+    return;
+  }
+
+  for (const name of names) {
+    ok(`${name}: ${enabled ? 'enabled' : 'disabled'}`);
+  }
+  info(
+    enabled
+      ? 'Restart OpenCode to load the tools. MCP tool schemas are injected every turn and cost context.'
+      : 'Restart OpenCode to drop the tools from context.'
+  );
 }
 
 function cmdSetupHexstrike() {
@@ -889,7 +1000,9 @@ function cmdStatus(options = {}) {
 
   log(`Config: ${config.exists ? config.shape.toUpperCase() : 'missing'}` +
     (config.valid && config.defaultAgent ? ` · default_agent=${config.defaultAgent}` : '') +
-    (config.mcp.length ? ` · MCPs: ${config.mcp.join(', ')}` : ' · no MCPs'));
+    (config.mcp.length
+      ? ` · MCPs: ${config.mcp.map((name) => (config.mcpEnabled && config.mcpEnabled[name] === false ? `${name} (disabled)` : name)).join(', ')}`
+      : ' · no MCPs'));
   if (!config.exists) warn(`No config at ${OPENCODE_CONFIG}. Run "aiox-global config"`);
   if (config.exists && !config.valid) fail(`Config is not valid JSON: ${config.error}`);
 
@@ -1069,8 +1182,13 @@ function cmdDoctor(options = {}) {
   if (config.exists && config.valid) {
     record('ok', 'OpenCode config found');
     if (config.defaultAgent) record('ok', `Default agent: ${config.defaultAgent}`);
-    if (config.mcp.length > 0) record('ok', `MCPs configured: ${config.mcp.join(', ')}`);
-    else record('warn', 'No MCPs configured. Run "aiox-global config"');
+    if (config.mcp.length > 0) {
+      const states = config.mcpEnabled || {};
+      const label = config.mcp
+        .map((name) => (states[name] === false ? `${name} (disabled)` : name))
+        .join(', ');
+      record('ok', `MCPs configured: ${label}`);
+    } else record('warn', 'No MCPs configured. Run "aiox-global config"');
   } else if (config.exists) {
     record('fail', `Could not parse opencode.json: ${config.error}`);
   } else {
@@ -1095,8 +1213,15 @@ function cmdDoctor(options = {}) {
   }
 
   // Installed is not the same as reachable: the MCP config points at a local
-  // server process that has to be started separately.
-  const hexstrikeServer = hexstrikeInstalled ? hexstrikeTarget() : null;
+  // server process that has to be started separately. A disabled MCP has no
+  // server to be reachable, so do not warn about connection failures for it.
+  const mcpStates = config.valid ? (config.mcpEnabled || {}) : {};
+  const hexstrikeDisabled =
+    config.valid && config.mcp.includes('hexstrike') && mcpStates.hexstrike === false;
+  if (hexstrikeInstalled && hexstrikeDisabled) {
+    record('ok', 'HexStrike MCP disabled in config (enable: aiox-global mcp enable hexstrike)');
+  }
+  const hexstrikeServer = hexstrikeInstalled && !hexstrikeDisabled ? hexstrikeTarget() : null;
   if (hexstrikeServer) {
     const reachable = tcpProbe(hexstrikeServer);
     if (reachable === true) {
@@ -1111,19 +1236,25 @@ function cmdDoctor(options = {}) {
     }
   }
 
-  const docker = dockerContainerState();
-  if (!docker.dockerAvailable) {
-    record('warn', 'Docker not available or not responding - Pentest MCP cannot run. Run "aiox-global setup-pentest"');
-  } else if (!docker.found) {
-    record('warn', 'Pentest MCP not installed. Run "aiox-global setup-pentest"');
-  } else if (docker.state === 'running') {
-    record('ok', `Pentest MCP container running (${docker.status || 'up'})`);
+  const pentestDisabled =
+    config.valid && config.mcp.includes('pentest-mcp') && mcpStates['pentest-mcp'] === false;
+  if (pentestDisabled) {
+    record('ok', 'Pentest MCP disabled in config (enable: aiox-global mcp enable pentest-mcp)');
   } else {
-    record(
-      'warn',
-      `Pentest MCP container exists but is NOT running (state=${docker.state}${docker.status ? `, ${docker.status}` : ''}). ` +
-      'The MCP config uses "docker exec", so it will fail to connect. Start it with: docker start pentest-mcp'
-    );
+    const docker = dockerContainerState();
+    if (!docker.dockerAvailable) {
+      record('warn', 'Docker not available or not responding - Pentest MCP cannot run. Run "aiox-global setup-pentest"');
+    } else if (!docker.found) {
+      record('warn', 'Pentest MCP not installed. Run "aiox-global setup-pentest"');
+    } else if (docker.state === 'running') {
+      record('ok', `Pentest MCP container running (${docker.status || 'up'})`);
+    } else {
+      record(
+        'warn',
+        `Pentest MCP container exists but is NOT running (state=${docker.state}${docker.status ? `, ${docker.status}` : ''}). ` +
+        'The MCP config uses "docker exec", so it will fail to connect. Start it with: docker start pentest-mcp'
+      );
+    }
   }
 
   if (deep) {
@@ -1556,6 +1687,10 @@ switch (cmd) {
   case 'hexstrike':
     cmdSetupHexstrike();
     break;
+  case 'mcp':
+  case 'mcps':
+    cmdMcp(positional.slice(1));
+    break;
   case 'setup-pentest':
   case 'pentest':
     cmdSetupPentest();
@@ -1605,7 +1740,10 @@ switch (cmd) {
   Commands:
     aiox-global auto-setup      Full automatic setup (recommended)
     aiox-global init            Install agents globally for OpenCode
-    aiox-global config          Generate opencode.json with auto-detected MCPs
+    aiox-global config          Generate opencode.json with auto-detected MCPs (disabled by default)
+    aiox-global mcp             List MCP servers and whether they are enabled
+    aiox-global mcp enable X    Enable an MCP (loads its tools; costs context)
+    aiox-global mcp disable X   Disable an MCP (drops its tools from context)
     aiox-global status          Compare installed agents with the package (alias: diff)
     aiox-global doctor          Check installation health
     aiox-global logs            Tail the OpenCode log (--errors to scan for failures)

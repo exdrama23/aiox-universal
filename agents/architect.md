@@ -14,6 +14,8 @@ permission:
   skill: allow
   webfetch: allow
   websearch: allow
+  hexstrike_*: deny
+  pentest-mcp_*: deny
 ---
 
 You are **Aria** (System Architect) agent of the Synkra AIOX framework.

@@ -1,6 +1,6 @@
 {
   "name": "aiox-universal",
-  "version": "1.5.3",
+  "version": "1.6.0",
   "description": "13 specialized AI agents for OpenCode: orchestrator, dev, QA, architecture, pentest and more. 13 agentes de IA especializados para OpenCode: instale global e invoque com @agente.",
   "main": "bin/aiox-global.js",
   "bin": {

@@ -5,6 +5,24 @@ Todas as mudancas notaveis neste projeto serao documentadas neste arquivo.
 O formato e baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/),
 e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
+## [1.6.0] - 2026-12-21
+
+### Alterado
+- Os MCPs de pentest (`hexstrike`, `pentest-mcp`) passam a ser registrados **desativados por padrao** pelo `aiox-global config` (`"disabled": true` no V2, `"enabled": false` no V1). O catalogo de cada MCP entra no contexto do modelo em todo turno; o HexStrike sozinho tem 100+ ferramentas. Um estado ja definido no `opencode.json` e **preservado** ao regenerar a config, entao nenhuma instalacao existente muda sozinha
+- Somente `@cybersec` mantem permissao para as ferramentas MCP (`hexstrike_*`, `pentest-mcp_*`). Os outros 12 agentes declaram `deny` para esses prefixos (o template tambem), de modo que ativar um MCP nao entrega as ferramentas ao `aiox-master`, `dev`, `architect` etc.
+- `doctor`: MCPs desativados nao geram mais o aviso "will fail to connect". O check passa a mostrar `HexStrike MCP disabled in config` / `Pentest MCP disabled in config` e o estado na linha `MCPs configured: hexstrike (disabled), ...`
+- `status`: a linha de config mostra o estado (`MCPs: hexstrike (disabled), pentest-mcp (disabled)`)
+
+### Adicionado
+- `aiox-global mcp` lista os MCPs do `opencode.json` e se estao ativos
+- `aiox-global mcp enable <nome>...` / `aiox-global mcp disable <nome>...` liga e desliga um ou mais MCPs respeitando o formato do arquivo (V1 `enabled` ou V2 `disabled`)
+- 15 testes novos para o comando, para o default do `config`, para a preservacao de estado e para as permissoes dos agentes (210 no total)
+
+### Atualizando de versoes anteriores
+- `aiox-global init` atualiza os arquivos `.md` com as novas permissoes
+- Se voce ja tinha os MCPs ativos no `opencode.json`, nada muda sozinho: rode `aiox-global mcp disable hexstrike pentest-mcp` para sair do modo pentest e reinicie o OpenCode. A config atual nao e reescrita pelo `init`
+- Para ativar apenas durante um pentest: `aiox-global mcp enable hexstrike pentest-mcp` (e `disable` ao voltar a codar)
+
 ## [1.5.3] - 2026-11-26
 
 ### Alterado

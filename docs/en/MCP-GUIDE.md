@@ -84,6 +84,18 @@ This command:
 4. Generates `~/.config/opencode/opencode.json`
 5. Backs up existing configuration
 
+> **Pentest MCPs are registered disabled by default** (`"disabled": true` in V2, `"enabled": false` in V1). Each MCP catalog is injected into the model context on every turn, and HexStrike alone has 100+ tools. Regenerating the config preserves the state you already set in `opencode.json`.
+
+To enable them only when you are going to pentest:
+
+```bash
+aiox-global mcp                       # list MCPs and their state
+aiox-global mcp enable hexstrike      # enable (loads the tools)
+aiox-global mcp disable hexstrike     # disable (drops them from context)
+```
+
+Several names can be passed at once: `aiox-global mcp enable hexstrike pentest-mcp`.
+
 ### Manual Configuration
 
 Edit `~/.config/opencode/opencode.json`:
@@ -99,7 +111,7 @@ Edit `~/.config/opencode/opencode.json`:
         "--server",
         "http://localhost:8888"
       ],
-      "enabled": true,
+      "enabled": false,
       "timeout": 300000
     },
     "pentest-mcp": {
@@ -112,7 +124,7 @@ Edit `~/.config/opencode/opencode.json`:
         "python3",
         "/app/server.py"
       ],
-      "enabled": true,
+      "enabled": false,
       "timeout": 300000
     }
   }
@@ -135,6 +147,8 @@ Edit `~/.config/opencode/opencode.json`:
 ### How MCP permissions work
 
 MCP tools follow the naming pattern `<server>_<tool>`. To allow access to all tools of an MCP, use the wildcard `*`.
+
+In AIOX Universal, only the `@cybersec` agent gets `hexstrike_*: allow` and `pentest-mcp_*: allow`. The other 12 agents declare `hexstrike_*: deny` and `pentest-mcp_*: deny` — even with the MCP enabled in `opencode.json`, only Kira can call those tools.
 
 ### Permissions for HexStrike
 

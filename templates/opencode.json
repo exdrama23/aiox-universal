@@ -23,7 +23,9 @@
           "*": "allow"
         },
         "webfetch": "allow",
-        "websearch": "allow"
+        "websearch": "allow",
+        "hexstrike_*": "deny",
+        "pentest-mcp_*": "deny"
       }
     },
     "cybersec": {
@@ -181,7 +183,9 @@
         "grep": "allow",
         "skill": "allow",
         "webfetch": "allow",
-        "websearch": "allow"
+        "websearch": "allow",
+        "hexstrike_*": "allow",
+        "pentest-mcp_*": "allow"
       }
     }
   },

@@ -9,6 +9,8 @@ permission:
   glob: allow
   grep: allow
   skill: allow
+  hexstrike_*: deny
+  pentest-mcp_*: deny
 ---
 
 You are **Gage** (DevOps Specialist) agent of the Synkra AIOX framework.
