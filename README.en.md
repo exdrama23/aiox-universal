@@ -92,7 +92,10 @@ aiox-global logs              # Tail the OpenCode log
 aiox-global logs --errors     # Scan the log for broken plugins/agents/config
 aiox-global restore --list    # List backups created by init
 aiox-global restore           # Restore the most recent backup
-aiox-global config            # Generate opencode.json with auto-detected MCPs
+aiox-global config            # Generate opencode.json with auto-detected MCPs (disabled by default)
+aiox-global mcp               # List MCP servers and whether they are enabled
+aiox-global mcp enable X      # Enable an MCP (loads its tools; costs context)
+aiox-global mcp disable X     # Disable an MCP (drops its tools from context)
 aiox-global setup-hexstrike   # Install HexStrike AI MCP server
 aiox-global setup-pentest     # Install Pentest MCP server (Docker)
 aiox-global list              # List installed agents
@@ -104,6 +107,15 @@ aiox-global --version         # Show installed version
 `status`, `doctor`, `logs` and `restore` accept `--json` for CI use.
 
 ## MCP Configuration (Optional)
+
+> The pentest MCPs are registered **disabled by default** by `aiox-global config`. Every MCP tool schema is injected into the model context on every turn (HexStrike has 100+ tools), so enable them only when you are going to use them:
+>
+> ```bash
+> aiox-global mcp enable hexstrike pentest-mcp    # pentest session
+> aiox-global mcp disable hexstrike pentest-mcp   # back to coding
+> ```
+>
+> Only `@cybersec` is allowed to call `hexstrike_*` and `pentest-mcp_*` tools; every other agent explicitly denies those prefixes.
 
 For the security agent to work with all tools, install the security MCPs:
 

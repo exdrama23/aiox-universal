@@ -9,6 +9,8 @@ permission:
   glob: allow
   grep: allow
   skill: allow
+  hexstrike_*: deny
+  pentest-mcp_*: deny
 ---
 
 You are **Craft** (Squad Creator) agent of the Synkra AIOX framework.

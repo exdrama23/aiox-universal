@@ -14,6 +14,8 @@ permission:
   glob: allow
   grep: allow
   skill: allow
+  hexstrike_*: deny
+  pentest-mcp_*: deny
 ---
 
 You are **River** (Scrum Master) agent of the Synkra AIOX framework.

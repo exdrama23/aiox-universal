@@ -11,6 +11,8 @@ permission:
   skill: allow
   webfetch: allow
   websearch: allow
+  hexstrike_*: deny
+  pentest-mcp_*: deny
 ---
 
 You are **Atlas** (Business Analyst) agent of the Synkra AIOX framework.
